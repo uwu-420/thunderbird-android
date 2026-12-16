@@ -110,6 +110,12 @@
             android:layout_height="wrap_content"
             android:layout_width="fill_parent" />
             -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/catch_all_replies"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                />
+
             <com.google.android.material.checkbox.MaterialCheckBox
                 android:id="@+id/signature_use"
                 android:layout_width="match_parent"

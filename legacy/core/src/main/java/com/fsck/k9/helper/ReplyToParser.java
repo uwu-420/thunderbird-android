@@ -6,11 +6,13 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import com.fsck.k9.mail.Address;
 import com.fsck.k9.mail.Message;
 import com.fsck.k9.mail.Message.RecipientType;
 import net.thunderbird.components.core.logging.Logger;
+import net.thunderbird.core.android.account.Identity;
 import net.thunderbird.core.android.account.LegacyAccount;
 
 
@@ -45,6 +47,11 @@ public class ReplyToParser {
     }
 
     public ReplyToAddresses getRecipientsToReplyAllTo(Message message, LegacyAccount account) {
+        return getRecipientsToReplyAllTo(message, account, null);
+    }
+
+    public ReplyToAddresses getRecipientsToReplyAllTo(Message message, LegacyAccount account,
+            @Nullable Identity sender) {
         List<Address> replyToAddresses = Arrays.asList(getRecipientsToReplyTo(message, account).to);
 
         HashSet<Address> alreadyAddedAddresses = new HashSet<>(replyToAddresses);
@@ -70,6 +77,13 @@ public class ReplyToParser {
                 ccAddresses.add(address);
                 alreadyAddedAddresses.add(address);
             }
+        }
+
+        // Filter only after computing the normal reply target. Treating an inferred alias as a
+        // saved identity could redirect a private Reply-To to everyone in the original To field.
+        if (sender != null && sender.isCatchAll() && !account.getIdentities().contains(sender)) {
+            toAddresses.removeIf(address -> address.getAddress().equalsIgnoreCase(sender.getEmail()));
+            ccAddresses.removeIf(address -> address.getAddress().equalsIgnoreCase(sender.getEmail()));
         }
 
         return new ReplyToAddresses(toAddresses, ccAddresses);

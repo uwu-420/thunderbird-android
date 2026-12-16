@@ -2,6 +2,7 @@ package net.thunderbird.core.android.account
 
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
+import net.thunderbird.core.common.mail.toEmailAddressOrNull
 
 @Parcelize
 data class Identity(
@@ -12,7 +13,12 @@ data class Identity(
     val signatureUse: Boolean = false,
     val signatureIsHtml: Boolean = false,
     val replyTo: String? = null,
+    val catchAllDomain: String? = null,
 ) : Parcelable {
+
+    // An address change must never enable catch-all replies on the new domain.
+    val isCatchAll: Boolean
+        get() = catchAllDomain != null && catchAllDomain == email?.toEmailAddressOrNull()?.domain?.normalized
 
     val isHtmlSignaturePresent get() = signatureIsHtml && signatureUse && !signature.isNullOrEmpty()
 

@@ -291,6 +291,7 @@ class LegacyAccountStorageHandler(
                     signatureIsHtml = signatureIsHtml,
                     description = description,
                     replyTo = replyTo,
+                    catchAllDomain = storage.getStringOrNull(keyGen.create("catchAllDomain.$ident")),
                 )
                 newIdentities.add(identity)
                 gotOne = true
@@ -479,6 +480,8 @@ class LegacyAccountStorageHandler(
                 editor.putBoolean(keyGen.create("signatureIsHtml.$ident"), identity.signatureIsHtml)
                 editor.putString(keyGen.create("$IDENTITY_DESCRIPTION_KEY.$ident"), identity.description)
                 editor.putString(keyGen.create("replyTo.$ident"), identity.replyTo)
+                val catchAllDomain = identity.catchAllDomain.takeIf { identity.isCatchAll }
+                editor.putString(keyGen.create("catchAllDomain.$ident"), catchAllDomain)
                 ident++
             }
         }
@@ -501,6 +504,7 @@ class LegacyAccountStorageHandler(
                 editor.remove(keyGen.create("signatureIsHtml.$identityIndex"))
                 editor.remove(keyGen.create("$IDENTITY_DESCRIPTION_KEY.$identityIndex"))
                 editor.remove(keyGen.create("replyTo.$identityIndex"))
+                editor.remove(keyGen.create("catchAllDomain.$identityIndex"))
                 gotOne = true
             }
             identityIndex++

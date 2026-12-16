@@ -5,6 +5,13 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.EditText
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.IntentCompat
 import androidx.core.os.BundleCompat
 import androidx.core.view.isVisible
@@ -15,9 +22,13 @@ import com.fsck.k9.activity.account.identity.LegacyIdentitySignatureWebViewConfi
 import com.fsck.k9.ui.R
 import com.fsck.k9.ui.base.BaseActivity
 import com.google.android.material.checkbox.MaterialCheckBox
+import net.thunderbird.components.ui.bolt.atom.text.TextBodySmall
+import net.thunderbird.components.ui.bolt.molecule.input.CheckboxInput
 import net.thunderbird.core.android.account.Identity
 import net.thunderbird.core.android.account.LegacyAccount
 import net.thunderbird.core.android.account.LegacyAccountManager
+import net.thunderbird.core.common.mail.toEmailAddressOrNull
+import net.thunderbird.core.ui.theme.api.FeatureThemeProvider
 import net.thunderbird.feature.account.AccountIdFactory
 import org.koin.android.ext.android.inject
 
@@ -26,6 +37,10 @@ class EditIdentity : BaseActivity() {
     private val legacyIdentitySignatureWebViewConfigurator: LegacyIdentitySignatureWebViewConfigurator by inject()
 
     private val accountManager: LegacyAccountManager by inject()
+    private val themeProvider: FeatureThemeProvider by inject()
+    private var domain by mutableStateOf<String?>(null)
+    private var catchAllDomain by mutableStateOf<String?>(null)
+    private var replyToAddress by mutableStateOf<String?>(null)
 
     private lateinit var account: LegacyAccount
     private lateinit var identity: Identity
@@ -105,8 +120,31 @@ class EditIdentity : BaseActivity() {
 
         signatureIsHtml.isChecked = identity.signatureIsHtml
 
+        catchAllDomain = identity.catchAllDomain
+        replyToAddress = identity.replyTo
+        setupCatchAllReplies()
         setTextChangedListeners()
         validateFields()
+    }
+
+    private fun setupCatchAllReplies() {
+        findViewById<ComposeView>(R.id.catch_all_replies).setContent {
+            themeProvider.WithTheme {
+                val currentDomain = domain ?: return@WithTheme
+                Column {
+                    CheckboxInput(
+                        text = stringResource(R.string.edit_identity_catch_all),
+                        checked = catchAllDomain == currentDomain,
+                        onCheckedChange = { enabled -> catchAllDomain = currentDomain.takeIf { enabled } },
+                        contentPadding = PaddingValues(),
+                    )
+                    TextBodySmall(text = stringResource(R.string.edit_identity_catch_all_summary, currentDomain))
+                    replyToAddress?.let { address ->
+                        TextBodySmall(text = stringResource(R.string.edit_identity_catch_all_reply_to, address))
+                    }
+                }
+            }
+        }
     }
 
     private fun setTextChangedListeners() {
@@ -116,6 +154,12 @@ class EditIdentity : BaseActivity() {
 
     private fun validateFields() {
         val valid = isValidEmailAddress(email) && isValidEmailAddressOrEmpty(replyTo)
+        domain = email.text.toString().trim().toEmailAddressOrNull()?.domain?.normalized
+        val newReplyTo = replyTo.text.toString().trim().takeUnless { it.isBlank() }
+        if (domain != catchAllDomain || newReplyTo != replyToAddress) {
+            catchAllDomain = null
+        }
+        replyToAddress = newReplyTo
 
         isSaveActionEnabled = valid
         invalidateOptionsMenu()
@@ -137,7 +181,8 @@ class EditIdentity : BaseActivity() {
             signatureUse = signatureUse.isChecked,
             signature = signature.text.toString(),
             signatureIsHtml = signatureIsHtml.isChecked,
-            replyTo = replyTo.text.toString().trim().takeUnless { it.isBlank() },
+            replyTo = replyToAddress,
+            catchAllDomain = catchAllDomain,
         )
 
         val editedIdentity = identity
@@ -156,7 +201,10 @@ class EditIdentity : BaseActivity() {
 
     public override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putParcelable(EXTRA_IDENTITY, identity)
+        outState.putParcelable(
+            EXTRA_IDENTITY,
+            identity.copy(email = email.text.toString(), replyTo = replyToAddress, catchAllDomain = catchAllDomain),
+        )
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

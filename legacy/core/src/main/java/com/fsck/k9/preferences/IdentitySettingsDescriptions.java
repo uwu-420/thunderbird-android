@@ -40,6 +40,9 @@ class IdentitySettingsDescriptions {
         s.put("signatureIsHtml", Settings.versions(
                 new V(111, new BooleanSetting(false))
         ));
+        s.put("catchAllDomain", Settings.versions(
+                new V(114, new StringSetting(null))
+        ));
         s.put("replyTo", Settings.versions(
                 new V(1, new OptionalEmailAddressSetting())
         ));

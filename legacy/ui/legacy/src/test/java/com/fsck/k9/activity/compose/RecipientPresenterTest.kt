@@ -108,7 +108,7 @@ class RecipientPresenterTest : K9RobolectricTest() {
         val message = mock<Message>()
         val replyToAddresses = ReplyToAddresses(listOf(TO_ADDRESS), listOf(CC_ADDRESS))
         stubbing(replyToParser) {
-            on { getRecipientsToReplyAllTo(message, account) } doReturn replyToAddresses
+            on { getRecipientsToReplyAllTo(message, account, null) } doReturn replyToAddresses
         }
 
         recipientPresenter.initFromReplyToMessage(message, true)

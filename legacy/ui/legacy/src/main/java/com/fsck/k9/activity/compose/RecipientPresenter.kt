@@ -32,6 +32,7 @@ import com.fsck.k9.view.RecipientSelectView.Recipient
 import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.outcome.fold
 import net.thunderbird.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
+import net.thunderbird.core.android.account.Identity
 import net.thunderbird.core.android.account.LegacyAccount
 import net.thunderbird.core.android.contact.ContactIntentHelper
 import net.thunderbird.core.common.mail.Flag
@@ -153,10 +154,10 @@ class RecipientPresenter(
         return false
     }
 
-    fun initFromReplyToMessage(message: Message?, isReplyAll: Boolean) {
+    fun initFromReplyToMessage(message: Message?, isReplyAll: Boolean, sender: Identity? = null) {
         val replyToAddresses = if (isReplyAll) {
             forceShowCcBcc = true
-            replyToParser.getRecipientsToReplyAllTo(message, account)
+            replyToParser.getRecipientsToReplyAllTo(message, account, sender)
         } else {
             replyToParser.getRecipientsToReplyTo(message, account)
         }
