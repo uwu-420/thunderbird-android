@@ -154,6 +154,8 @@ data class LegacyAccount(
     fun isIncomingServerPop3(): Boolean =
         incomingServerSettings.type == Protocols.POP3
 
+    fun hasCatchAllIdentity(): Boolean = identities.any { it.isCatchAll }
+
     fun isAnIdentity(addresses: Array<Address>?): Boolean {
         if (addresses == null) return false
 

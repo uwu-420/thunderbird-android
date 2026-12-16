@@ -1,6 +1,7 @@
 package com.fsck.k9.helper
 
 import assertk.assertThat
+import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -12,7 +13,9 @@ import com.fsck.k9.mail.Message.RecipientType
 import com.fsck.k9.mail.internet.AddressHeaderBuilder
 import com.fsck.k9.mail.internet.MimeMessage
 import net.thunderbird.core.android.account.Identity
+import net.thunderbird.components.core.logging.testing.TestLogger
 import net.thunderbird.core.android.account.LegacyAccount
+import net.thunderbird.core.android.account.ReplyIdentitySelection
 import net.thunderbird.core.android.testing.RobolectricTest
 import net.thunderbird.feature.account.AccountIdFactory
 import org.junit.Test
@@ -144,6 +147,66 @@ class IdentityHelperTest : RobolectricTest() {
         val identity = IdentityHelper.getSenderIdentityFromMessage(account, emptyMessage)
 
         assertThat(identity).isNull()
+    }
+
+    @Test
+    fun `reply all uses the alias but never the incoming name or the alias as another recipient`() {
+        // Arrange
+        val source = Identity(
+            description = "Personal",
+            name = "Sam",
+            email = "inbox@example.com",
+            catchAllDomain = "example.com",
+        )
+        val account = account.copy(identities = listOf(source))
+        val message = MimeMessage().apply {
+            addHeader("From", "sender@example.org")
+            addHeader("To", "Untrusted <shop@EXAMPLE.com>, other@example.org")
+        }
+        val testSubject = ReplyToParser(TestLogger())
+
+        // Act
+        val sender = ReplyIdentitySelection.forReply(account, message).automatic
+        val recipients = testSubject.getRecipientsToReplyAllTo(message, account, sender)
+
+        // Assert
+        assertThat(sender).isEqualTo(source.copy(email = "shop@example.com"))
+        assertThat(recipients.to.map { it.address }).containsExactly("sender@example.org", "other@example.org")
+    }
+
+    @Test
+    fun `a saved inbox in delivery headers must not silently replace a visible alias`() {
+        // Arrange
+        val inbox = Identity(email = DEFAULT_ADDRESS, catchAllDomain = "example.org")
+        val message = messageWithRecipients(
+            RecipientType.TO to "shop@example.org",
+            RecipientType.DELIVERED_TO to DEFAULT_ADDRESS,
+        )
+
+        // Act
+        val result = ReplyIdentitySelection.forReply(account.copy(identities = listOf(inbox)), message)
+
+        // Assert
+        assertThat(result.automatic).isNull()
+        assertThat(result.choices.map { it.email }).containsExactly("shop@example.org", DEFAULT_ADDRESS)
+    }
+
+    @Test
+    fun `only the opted in domain can supply a temporary sender`() {
+        // Arrange
+        val inbox = Identity(email = DEFAULT_ADDRESS, catchAllDomain = "example.org")
+        val message = messageWithRecipients(
+            RecipientType.TO to "shop@example.org.invalid",
+            RecipientType.CC to "shop@sub.example.org",
+            RecipientType.X_ORIGINAL_TO to "hidden@example.org",
+        )
+
+        // Act
+        val result = ReplyIdentitySelection.forReply(account.copy(identities = listOf(inbox)), message)
+
+        // Assert
+        assertThat(result.automatic).isNull()
+        assertThat(result.choices).containsExactly(inbox)
     }
 
     private fun createDummyAccount(): LegacyAccount = FakeLegacyAccount.ACCOUNT.copy(

@@ -356,6 +356,7 @@ class LegacyAccountStorageHandlerTest {
                 name = "Alias",
                 email = "alias@example.com",
                 description = "Alias identity",
+                catchAllDomain = "example.com",
             ),
         )
         return LegacyAccount(
