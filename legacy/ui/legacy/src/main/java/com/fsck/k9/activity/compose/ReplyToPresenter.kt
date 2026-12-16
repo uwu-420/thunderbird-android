@@ -55,6 +55,7 @@ class ReplyToPresenter(
         ).takeIf { it.isNotEmpty() }
         identityReplyTo?.let { addresses ->
             view.silentlyAddAddresses(addresses)
+            if (identity.isCatchAll) view.isVisible = true
         }
     }
 

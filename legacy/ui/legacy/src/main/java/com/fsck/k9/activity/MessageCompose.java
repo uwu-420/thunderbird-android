@@ -80,6 +80,7 @@ import com.fsck.k9.activity.compose.PgpInlineDialog.OnOpenPgpInlineChangeListene
 import com.fsck.k9.activity.compose.PgpSignOnlyDialog.OnOpenPgpSignOnlyChangeListener;
 import com.fsck.k9.activity.compose.RecipientMvpView;
 import com.fsck.k9.activity.compose.RecipientPresenter;
+import com.fsck.k9.activity.compose.ReplySenderDialog;
 import com.fsck.k9.activity.compose.ReplyToPresenter;
 import com.fsck.k9.activity.compose.ReplyToView;
 import com.fsck.k9.activity.compose.SaveMessageTask;
@@ -99,6 +100,7 @@ import com.fsck.k9.helper.MailTo;
 import com.fsck.k9.helper.ReplyToParser;
 import com.fsck.k9.helper.SimpleTextWatcher;
 import com.fsck.k9.helper.Utility;
+import com.fsck.k9.mail.FolderType;
 import com.fsck.k9.mail.Message;
 import com.fsck.k9.mail.Message.RecipientType;
 import com.fsck.k9.mail.internet.MessageExtractor;
@@ -140,6 +142,7 @@ import net.thunderbird.components.core.outcome.OutcomeKt;
 import net.thunderbird.core.android.account.Identity;
 import net.thunderbird.core.android.account.LegacyAccount;
 import net.thunderbird.core.android.account.LegacyAccountManager;
+import net.thunderbird.core.android.account.ReplyIdentitySelection;
 import net.thunderbird.core.android.common.camera.CameraCaptureHandler;
 import net.thunderbird.core.android.common.startup.DatabaseUpgradeInterceptor;
 import net.thunderbird.core.android.contact.ContactIntentHelper;
@@ -149,6 +152,7 @@ import net.thunderbird.core.common.mail.Flag;
 import net.thunderbird.core.featureflag.FeatureFlagProvider;
 import net.thunderbird.core.featureflag.keys.GeneratedFeatureFlagKey;
 import net.thunderbird.core.preference.GeneralSettingsManager;
+import net.thunderbird.core.ui.theme.api.FeatureThemeProvider;
 import net.thunderbird.core.ui.theme.manager.ThemeManager;
 import net.thunderbird.feature.account.AccountId;
 import net.thunderbird.feature.account.AccountIdFactory;
@@ -299,6 +303,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
      * have already been added from the restore of the view state.
      */
     private boolean relatedMessageProcessed = false;
+    private boolean waitingForSender;
     private MessageLoaderCallbacks messageLoaderCallbacks;
     private MessageViewInfo currentMessageViewInfo;
 
@@ -484,6 +489,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
              * This data gets used in onCreate, so grab it here instead of onRestoreInstanceState
              */
             relatedMessageProcessed = savedInstanceState.getBoolean(STATE_KEY_SOURCE_MESSAGE_PROCED, false);
+            identity = BundleCompat.getParcelable(savedInstanceState, STATE_IDENTITY, Identity.class);
         }
 
         IntentData intentData = indentDataMapper.initFromIntent(intent);
@@ -578,6 +584,12 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         replyToPresenter.setIdentity(identity);
 
         if (!relatedMessageProcessed) {
+            if (account.hasCatchAllIdentity() &&
+                    (action == Action.REPLY || action == Action.REPLY_ALL || action == Action.EDIT_DRAFT)) {
+                waitingForSender = true;
+                findViewById(R.id.content_container).setVisibility(View.INVISIBLE);
+            }
+
             if (action == Action.REPLY || action == Action.REPLY_ALL ||
                     action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT ||
                     action == Action.EDIT_DRAFT) {
@@ -756,7 +768,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                 == ActivityInfo.CONFIG_ORIENTATION;
         boolean isCurrentlyBuildingMessage = currentMessageBuilder != null;
 
-        if (isPausingOnConfigurationChange || isCurrentlyBuildingMessage || isInSubActivity) {
+        if (waitingForSender || isPausingOnConfigurationChange || isCurrentlyBuildingMessage || isInSubActivity) {
             return;
         }
 
@@ -821,7 +833,6 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         } else {
             draftMessageId = null;
         }
-        identity = BundleCompat.getParcelable(savedInstanceState, STATE_IDENTITY, Identity.class);
         identityChanged = savedInstanceState.getBoolean(STATE_IDENTITY_CHANGED);
         repliedToMessageId = savedInstanceState.getString(STATE_IN_REPLY_TO);
         referencedMessageIds = savedInstanceState.getString(STATE_REFERENCES);
@@ -1298,6 +1309,13 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
+        if (waitingForSender) {
+            if (id == android.R.id.home) {
+                finish();
+            }
+            return true;
+        }
+
         if (id == android.R.id.home) {
             prepareToFinish(true);
         } else if (id == R.id.send) {
@@ -1356,6 +1374,10 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         super.onPrepareOptionsMenu(menu);
+
+        if (waitingForSender) {
+            return false;
+        }
 
         recipientPresenter.onPrepareOptionsMenu(menu);
 
@@ -1591,7 +1613,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
          * or sender address.
          */
         boolean isReplyAll = action == Action.REPLY_ALL;
-        recipientPresenter.initFromReplyToMessage(message, isReplyAll);
+        recipientPresenter.initFromReplyToMessage(message, isReplyAll, identity);
 
         if (message.getMessageId() != null && message.getMessageId().length() > 0) {
             repliedToMessageId = message.getMessageId();
@@ -1610,7 +1632,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         // Quote the message and setup the UI.
         quotedMessagePresenter.initFromReplyToMessage(messageViewInfo, action);
 
-        if (action == Action.REPLY || action == Action.REPLY_ALL) {
+        if (!account.hasCatchAllIdentity()) {
             setIdentityFromMessage(message);
         }
 
@@ -1660,7 +1682,11 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         draftMessageId = messagingController.getId(message);
         subjectView.setText(messageViewInfo.subject);
 
-        replyToPresenter.initFromDraftMessage(message);
+        boolean resolvedDraftSender = waitingForSender && message instanceof LocalMessage &&
+                isOutgoingDraft((LocalMessage) message);
+        if (!resolvedDraftSender) {
+            replyToPresenter.initFromDraftMessage(message);
+        }
         recipientPresenter.initFromDraftMessage(message);
 
         // Read In-Reply-To header from draft
@@ -1689,7 +1715,7 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
 
         if (identityHeaders.length > 0 && identityHeaders[0] != null) {
             k9identity = IdentityHeaderParser.parse(identityHeaders[0], logger);
-        } else {
+        } else if (!resolvedDraftSender) {
             // This message has no identity metadata because it wasn't saved as a draft. That's
             // true of any message we sent (including one stuck in the Outbox after a failed
             // send), and also of any message we received. Fall back to matching the message's
@@ -1709,7 +1735,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                     .withSignatureIsHtml(!"".equals(signatureIsHtml) && Boolean.parseBoolean(signatureIsHtml));
             signatureChanged = true;
         } else {
-            if (message instanceof LocalMessage) {
+            if (resolvedDraftSender) {
+                newIdentity = newIdentity.withSignatureUse(identity.getSignatureUse());
+            } else if (message instanceof LocalMessage) {
                 newIdentity = newIdentity.withSignatureUse(((LocalMessage) message).getFolder().getSignatureUse());
             }
             newIdentity = newIdentity
@@ -1717,14 +1745,14 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                     .withSignatureIsHtml(identity.getSignatureIsHtml());
         }
 
-        if (k9identity.containsKey(IdentityField.NAME)) {
+        if (!resolvedDraftSender && k9identity.containsKey(IdentityField.NAME)) {
             newIdentity = newIdentity.withName(k9identity.get(IdentityField.NAME));
             identityChanged = true;
         } else {
             newIdentity = newIdentity.withName(identity.getName());
         }
 
-        if (k9identity.containsKey(IdentityField.EMAIL)) {
+        if (!resolvedDraftSender && k9identity.containsKey(IdentityField.EMAIL)) {
             newIdentity = newIdentity.withEmail(k9identity.get(IdentityField.EMAIL));
             identityChanged = true;
         } else {
@@ -1750,6 +1778,10 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         updateSignature();
         updateFrom();
         replyToPresenter.setIdentity(identity);
+        if (resolvedDraftSender) {
+            // Restore the draft's actual Reply-To, including any edits or deliberate removal.
+            replyToPresenter.initFromDraftMessage(message);
+        }
 
         quotedMessagePresenter.processDraftMessage(messageViewInfo, k9identity);
     }
@@ -1941,10 +1973,51 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                         "Could not re-process source message; deleting quoted text to be safe.");
             }
             updateMessageFormat();
+        } else if (waitingForSender) {
+            resolveSender(messageViewInfo);
         } else {
             processSourceMessage(messageViewInfo);
-            relatedMessageProcessed = true;
         }
+    }
+
+    private void resolveSender(MessageViewInfo info) {
+        ReplyIdentitySelection selection;
+        if (action == Action.EDIT_DRAFT) {
+            // Editing a received message as new must never adopt the original author's address.
+            if (!(info.message instanceof LocalMessage) || !isOutgoingDraft((LocalMessage) info.message)) {
+                finishSenderSelection(info, null);
+                return;
+            }
+            selection = ReplyIdentitySelection.forDraft(account, info.message);
+        } else {
+            selection = ReplyIdentitySelection.forReply(account, info.message);
+        }
+
+        if (selection.getAutomatic() != null) {
+            finishSenderSelection(info, selection.getAutomatic());
+        } else {
+            new ReplySenderDialog(DI.get(FeatureThemeProvider.class)).show(
+                    findViewById(R.id.reply_sender_dialog), account, selection.getChoices(),
+                    sender -> {
+                        finishSenderSelection(info, sender);
+                        messageContentView.requestFocus();
+                    }, this::finish);
+        }
+    }
+
+    private boolean isOutgoingDraft(LocalMessage message) {
+        return message.getFolder().getType() == FolderType.OUTBOX ||
+                Long.valueOf(message.getFolder().getDatabaseId()).equals(account.getDraftsFolderId());
+    }
+
+    private void finishSenderSelection(MessageViewInfo info, Identity sender) {
+        if (sender != null && sender != identity) {
+            switchToIdentity(sender);
+        }
+        processSourceMessage(info);
+        waitingForSender = false;
+        findViewById(R.id.content_container).setVisibility(View.VISIBLE);
+        invalidateOptionsMenu();
     }
 
     private class MessageComposeMessageLoaderCallback implements MessageLoaderCallbacks {
@@ -1963,6 +2036,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         public void onMessageDataLoadFailed() {
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
             Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
+            if (waitingForSender) {
+                finish();
+            }
         }
 
         @Override
@@ -1978,6 +2054,10 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
                 loadLocalMessageForDisplay(messageViewInfo, action);
             }
 
+            if (waitingForSender) {
+                return;
+            }
+
             if(!recipientPresenter.isToAddressAdded()) {
                 recipientMvpView.requestFocusOnToField();
             } else if (subjectView.getText().length() == 0) {
@@ -1991,6 +2071,9 @@ public class MessageCompose extends BaseActivity implements OnClickListener,
         public void onMessageViewInfoLoadFailed(MessageViewInfo messageViewInfo) {
             internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_OFF);
             Toast.makeText(MessageCompose.this, R.string.status_invalid_id_error, Toast.LENGTH_LONG).show();
+            if (waitingForSender) {
+                finish();
+            }
         }
 
         @Override

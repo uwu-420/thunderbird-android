@@ -3,6 +3,7 @@ package com.fsck.k9.message
 import com.fsck.k9.helper.ReplyToParser
 import com.fsck.k9.mail.Message
 import net.thunderbird.core.android.account.LegacyAccount
+import net.thunderbird.core.android.account.ReplyIdentitySelection
 import net.thunderbird.feature.mail.message.reader.api.strategy.ReplyActionStrategy
 import net.thunderbird.feature.mail.message.reader.api.domain.ReplyAction
 import net.thunderbird.feature.mail.message.reader.api.domain.ReplyActions
@@ -16,8 +17,13 @@ class LegacyReplyActionStrategy(private val replyRoParser: ReplyToParser) :
         account: LegacyAccount,
         message: Message,
     ): ReplyActions {
+        val sender = if (account.hasCatchAllIdentity()) {
+            ReplyIdentitySelection.forReply(account, message).automatic
+        } else {
+            null
+        }
         val recipientsToReplyTo = replyRoParser.getRecipientsToReplyTo(message, account)
-        val recipientsToReplyAllTo = replyRoParser.getRecipientsToReplyAllTo(message, account)
+        val recipientsToReplyAllTo = replyRoParser.getRecipientsToReplyAllTo(message, account, sender)
 
         val replyToAllCount = recipientsToReplyAllTo.to.size + recipientsToReplyAllTo.cc.size
         return if (replyToAllCount <= 1) {

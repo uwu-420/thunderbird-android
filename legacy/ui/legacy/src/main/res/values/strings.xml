@@ -626,6 +626,13 @@
     <string name="edit_identity_email_hint">(Required)</string>
     <string name="edit_identity_reply_to_label">Reply-to address</string>
     <string name="edit_identity_reply_to_hint">(Optional)</string>
+    <string name="edit_identity_catch_all">Reply from catch-all addresses</string>
+    <string name="edit_identity_catch_all_summary">Use the address the message was sent to. Only enable this if you control all addresses at %1$s and can send from them.</string>
+    <string name="edit_identity_catch_all_reply_to">Recipients will also see your reply-to address, %1$s.</string>
+    <string name="choose_reply_sender">Choose a sender</string>
+    <string name="choose_reply_sender_summary">Which address should the recipient see?</string>
+    <string name="reply_sender_alias">From this message · %1$s</string>
+    <string name="reply_sender_saved">Saved identity · %1$s</string>
     <string name="edit_identity_signature_label">Signature</string>
     <string name="edit_identity_signature_hint">(Optional)</string>
 
